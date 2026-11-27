@@ -33,7 +33,7 @@ $autoprint = !empty($autoprint) || (!empty($_GET['autoprint']) && $_GET['autopri
         @page { size: letter portrait; margin: 8mm 10mm; }
         * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; font-size: 8pt; line-height: 1.2; color: #111; background: #e5e5e5; }
-        .sheet-container { width: 215.9mm; min-height: 279.4mm; margin: 10px auto; background: #fff; padding: 8mm 10mm; box-shadow: 0 4px 15px rgba(0,0,0,0.15); position: relative; }
+        .sheet-container { width: 215.9mm; min-height: 279.4mm; margin: 62px auto 16px auto; background: #fff; padding: 8mm 10mm; box-shadow: 0 4px 15px rgba(0,0,0,0.15); position: relative; }
         @media print {
             body { background: #fff !important; }
             .sheet-container { width: 100% !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; }
@@ -42,7 +42,9 @@ $autoprint = !empty($autoprint) || (!empty($_GET['autoprint']) && $_GET['autopri
         .print-toolbar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 1000; background: #2b201a; color: #fff; padding: 8px 16px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.3); display: flex; align-items: center; gap: 12px; }
         .btn-toolbar { background: #e86339; color: #fff; border: none; padding: 6px 14px; border-radius: 4px; font-weight: 700; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
         .btn-toolbar:hover { background: #d0532b; }
+        .btn-toolbar:disabled { opacity: 0.65; cursor: wait; }
         .btn-toolbar-close { background: transparent; color: #ccc; border: 1px solid #555; padding: 5px 12px; border-radius: 4px; font-size: 13px; cursor: pointer; }
+        .btn-toolbar-close:hover { background: rgba(255,255,255,0.12); color: #fff; }
         .header-table { width: 100%; border-collapse: collapse; margin-bottom: 5px; border-bottom: 2px solid #222; padding-bottom: 4px; }
         .company-title { font-size: 11pt; font-weight: 800; color: #111; margin: 0; text-transform: uppercase; }
         .company-subtitle { font-size: 7.5pt; color: #444; margin: 1px 0 0 0; }

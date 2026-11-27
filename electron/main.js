@@ -11,6 +11,8 @@ const { getAvailablePort } = require('./portFinder');
 let mainWindow = null;
 let setupWindow = null;
 let appPort = null;
+const printingContents = new Set();
+let lastRestoreFocusAt = 0;
 
 // Garantizar una única instancia de la aplicación
 const gotTheLock = app.requestSingleInstanceLock();
@@ -72,26 +74,68 @@ async function createMainWindow(port) {
         }
     });
 
+    const allowedOrigin = `http://127.0.0.1:${port}`;
+    mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+        let isAllowed = url === 'about:blank';
+        if (!isAllowed) {
+            try {
+                isAllowed = new URL(url).origin === allowedOrigin;
+            } catch (_) {
+                isAllowed = false;
+            }
+        }
+        if (!isAllowed) {
+            return { action: 'deny' };
+        }
+        return {
+            action: 'allow',
+            overrideBrowserWindowOptions: {
+                width: 960,
+                height: 820,
+                minWidth: 720,
+                minHeight: 600,
+                frame: true,
+                autoHideMenuBar: true,
+                backgroundColor: '#e5e5e5',
+                center: true,
+                webPreferences: {
+                    preload: path.join(__dirname, 'preload.js'),
+                    contextIsolation: true,
+                    nodeIntegration: false
+                }
+            }
+        };
+    });
+
+    mainWindow.webContents.on('did-create-window', (childWindow) => {
+        childWindow.setMenu(null);
+        childWindow.setMenuBarVisibility(false);
+        childWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    });
+
     const targetUrl = `http://127.0.0.1:${port}/login`;
     console.log(`[MAIN] Cargando aplicación web en: ${targetUrl}`);
     mainWindow.loadURL(targetUrl);
 
-    // Restauración y garantía de foco de teclado en ventanas sin marco (frameless)
+    // Restauración y garantía de foco de teclado en ventana principal sin robar foco a impresión/hijas
     mainWindow.webContents.on('did-finish-load', () => {
-        if (mainWindow) {
+        if (mainWindow && !mainWindow.isDestroyed() && printingContents.size === 0 && BrowserWindow.getAllWindows().length === 1) {
             mainWindow.focus();
             mainWindow.webContents.focus();
         }
     });
 
     mainWindow.on('focus', () => {
-        if (mainWindow && mainWindow.webContents) {
+        if (mainWindow && !mainWindow.isDestroyed() && printingContents.size === 0 && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
             mainWindow.webContents.focus();
         }
     });
 
     mainWindow.on('closed', () => {
         mainWindow = null;
+        for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) win.close();
+        }
     });
 }
 
@@ -144,16 +188,96 @@ app.whenReady().then(async () => {
         if (win) win.close();
     });
 
-    // Manejador IPC para restaurar foco de teclado en ventanas sin marco (frameless)
+    // Manejador IPC para restaurar foco de teclado en ventana principal sin marco (sin blur/focus loop)
     ipcMain.on('restore-focus', (event) => {
         const win = BrowserWindow.fromWebContents(event.sender);
-        if (win) {
-            if (process.platform === 'win32') {
-                win.blur();
-                win.focus();
+        if (!win || win.isDestroyed() || win !== mainWindow) return;
+        if (printingContents.size > 0 || BrowserWindow.getAllWindows().length > 1) return;
+
+        const now = Date.now();
+        if (now - lastRestoreFocusAt < 800) return;
+        lastRestoreFocusAt = now;
+
+        if (!win.isFocused()) {
+            win.focus();
+        }
+        if (win.webContents && !win.webContents.isDestroyed()) {
+            win.webContents.focus();
+        }
+    });
+
+    // Impresión nativa segura por IPC para evitar bucles de diálogo y foco en Windows
+    ipcMain.handle('print-document', (event) => {
+        const wc = event.sender;
+        if (!wc || wc.isDestroyed()) {
+            return { success: false, error: 'Ventana no disponible' };
+        }
+        if (printingContents.has(wc.id)) {
+            return { success: false, busy: true };
+        }
+
+        const win = BrowserWindow.fromWebContents(wc);
+        if (win && !win.isDestroyed()) {
+            if (win.isMinimized()) win.restore();
+            win.focus();
+        }
+
+        const wcId = wc.id;
+        printingContents.add(wcId);
+
+        return new Promise((resolve) => {
+            let settled = false;
+            const finish = (result) => {
+                if (settled) return;
+                settled = true;
+                if (!wc.isDestroyed()) {
+                    wc.removeListener('destroyed', onDestroyed);
+                }
+                printingContents.delete(wcId);
+                resolve(result);
+            };
+            const onDestroyed = () => finish({ success: false, error: 'Ventana cerrada' });
+            wc.once('destroyed', onDestroyed);
+
+            try {
+                wc.print({ silent: false, printBackground: true }, (success, failureReason) => {
+                    setTimeout(() => {
+                        finish({
+                            success: Boolean(success),
+                            error: failureReason || ''
+                        });
+                    }, 150);
+                });
+            } catch (err) {
+                finish({
+                    success: false,
+                    error: err && err.message ? err.message : 'Error al iniciar impresión'
+                });
             }
-            if (win.webContents) {
-                win.webContents.focus();
+        });
+    });
+
+    // Cierre limpio de la ventana de impresión sin cerrar la aplicación principal
+    ipcMain.on('close-print-window', (event) => {
+        const wc = event.sender;
+        if (wc) {
+            printingContents.delete(wc.id);
+        }
+        const win = BrowserWindow.fromWebContents(wc);
+        if (!win || win.isDestroyed()) return;
+
+        if (win !== mainWindow) {
+            win.close();
+            return;
+        }
+
+        if (wc && !wc.isDestroyed()) {
+            if (wc.navigationHistory && typeof wc.navigationHistory.canGoBack === 'function') {
+                if (wc.navigationHistory.canGoBack()) {
+                    wc.navigationHistory.goBack();
+                }
+            } else if (typeof wc.canGoBack === 'function' && wc.canGoBack()) {
+                wc.goBack();
             }
         }
     });

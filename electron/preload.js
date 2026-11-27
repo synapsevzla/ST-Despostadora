@@ -12,13 +12,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
     close: () => ipcRenderer.send('window-close'),
     testDb: (data) => ipcRenderer.invoke('test-db-connection', data),
     saveDb: (data) => ipcRenderer.invoke('save-db-config', data),
-    restoreFocus: () => ipcRenderer.send('restore-focus')
+    restoreFocus: () => ipcRenderer.send('restore-focus'),
+    printDocument: () => ipcRenderer.invoke('print-document'),
+    closePrintWindow: () => ipcRenderer.send('close-print-window')
 });
 
 // 2. Inyección de Barra de Título personalizada en la aplicación web
 window.addEventListener('DOMContentLoaded', () => {
-    // Si estamos en la ventana de configuración del Wizard, no inyectar la barra de la app
-    if (document.querySelector('.wizard-titlebar') || document.getElementById('setupForm')) {
+    // Si estamos en la ventana del Wizard o en una vista de impresión, no inyectar barra personalizada
+    const isWizard = Boolean(document.querySelector('.wizard-titlebar') || document.getElementById('setupForm'));
+    const isPrintRoute = /\/imprimir(\/|$)/i.test(window.location.pathname || '');
+    const isPrintView = isPrintRoute || Boolean(document.querySelector('.print-toolbar') || document.querySelector('.sheet-container'));
+    if (isWizard || isPrintView) {
         return;
     }
 
@@ -96,6 +101,14 @@ window.addEventListener('DOMContentLoaded', () => {
             background: #dc2626 !important;
             color: #ffffff !important;
         }
+        @media print {
+            body {
+                padding-top: 0 !important;
+            }
+            #st-custom-titlebar {
+                display: none !important;
+            }
+        }
     `;
     document.head.appendChild(style);
 
@@ -127,12 +140,7 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('stMaxBtn')?.addEventListener('click', () => ipcRenderer.send('window-maximize'));
     document.getElementById('stCloseBtn')?.addEventListener('click', () => ipcRenderer.send('window-close'));
 
-    // 3. Garantizar foco de teclado en ventanas sin marco al interactuar
-    window.addEventListener('focus', () => {
-        ipcRenderer.send('restore-focus');
-    });
-
-    // Delegación preventiva: asegurar que Electron no pierda el enlace de teclado al interactuar con campos
+    // 3. Delegación preventiva: asegurar que Electron no pierda el enlace de teclado al interactuar con campos
     document.addEventListener('focusin', (e) => {
         const target = e.target;
         if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
@@ -141,22 +149,4 @@ window.addEventListener('DOMContentLoaded', () => {
             }
         }
     });
-
-    // Envoltura de seguridad contra alertas nativas residuales para evitar bug de Chromium
-    const origAlert = window.alert;
-    window.alert = function(msg) {
-        if (window.AppToast && typeof window.AppToast.show === 'function') {
-            window.AppToast.show(msg, 'info');
-        } else {
-            origAlert.call(window, msg);
-            ipcRenderer.send('restore-focus');
-        }
-    };
-
-    const origConfirm = window.confirm;
-    window.confirm = function(msg) {
-        const res = origConfirm.call(window, msg);
-        ipcRenderer.send('restore-focus');
-        return res;
-    };
 });

@@ -14,6 +14,25 @@ use Src\Utils\AuditService;
 final class ReceptionErpHoldService
 {
     /**
+     * Detecta si la tabla SAOPEI del ERP Saint incluye la columna de tasa bimoneda (FACTOR/Factor).
+     */
+    public static function detectSaopeiFactorColumn(PDO $pdo): ?string
+    {
+        $stmt = $pdo->prepare(
+            "SELECT CASE
+                WHEN COL_LENGTH('SAOPEI', 'FACTOR') IS NOT NULL THEN 'FACTOR'
+                WHEN COL_LENGTH('SAOPEI', 'Factor') IS NOT NULL THEN 'Factor'
+                WHEN COL_LENGTH('SAOPEI', 'factor') IS NOT NULL THEN 'factor'
+                ELSE ''
+            END"
+        );
+        $stmt->execute();
+        $col = (string)$stmt->fetchColumn();
+
+        return in_array($col, ['FACTOR', 'Factor', 'factor'], true) ? $col : null;
+    }
+
+    /**
      * Inserta atómicamente el documento en espera en SAOPEI y SAITEMOPI
      * dentro de la transacción activa de recepción.
      *
@@ -106,17 +125,21 @@ final class ReceptionErpHoldService
         $codUbicClean = mb_substr(trim($codUbic), 0, 10);
         $autoriDoc = mb_substr(trim($autoriPrefijo) . $nroRecepcion, 0, 40);
 
+        $factorCol = self::detectSaopeiFactorColumn($pdo);
+        $factorColSql = $factorCol !== null ? ", {$factorCol}" : '';
+        $factorValSql = $factorCol !== null ? ', 1' : '';
+
         // 6. INSERTAR CABECERA SAOPEI (Cargo de inventario en espera, Signo = 1)
         $sqlSaopei = "INSERT INTO SAOPEI (
             CodSucu, TipoOpI, NumeroD, CodEsta, CodUsua, CodUbic, CodUbic2, Signo,
             FechaT, OTipo, ONumero, Autori, Respon, UsoMat, OrdenC, Monto,
             FechaE, FechaV, CodOper, UsoInterno, CodClie, NroTurno,
-            Notas1, Notas2, Notas3, Notas4, Notas5, Notas6, Notas7, Notas8, Notas9, Notas10, FACTOR
+            Notas1, Notas2, Notas3, Notas4, Notas5, Notas6, Notas7, Notas8, Notas9, Notas10{$factorColSql}
         ) VALUES (
             '00000', 'R', :numerod, :codesta, :codusua, :codubic, NULL, 1,
             GETDATE(), NULL, NULL, :autori, :respon, NULL, :ordenc, :monto,
             CAST(GETDATE() AS DATE), NULL, :codoper, 0, NULL, 0,
-            NULL, NULL, NULL, NULL, :notas5, NULL, NULL, NULL, NULL, :notas10, 1
+            NULL, NULL, NULL, NULL, :notas5, NULL, NULL, NULL, NULL, :notas10{$factorValSql}
         )";
 
         $stmtSaopei = $pdo->prepare($sqlSaopei);

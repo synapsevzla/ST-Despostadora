@@ -9,6 +9,7 @@ use Src\Utils\AuditService;
 
 require_once __DIR__ . '/ConfigService.php';
 require_once __DIR__ . '/CorrelativeService.php';
+require_once __DIR__ . '/ReceptionErpHoldService.php';
 
 /**
  * Servicio autónomo encargado de generar y conciliar los Documentos en Espera dobles
@@ -103,17 +104,21 @@ final class DeboningErpHoldService
         $codUsuaClean = mb_substr(trim($codusua), 0, 10);
         $codUbicClean = mb_substr(trim($codUbic), 0, 10);
 
+        $factorCol = ReceptionErpHoldService::detectSaopeiFactorColumn($pdo);
+        $factorColSql = $factorCol !== null ? ", {$factorCol}" : '';
+        $factorValSql = $factorCol !== null ? ', 1' : '';
+
         // Preparamos sentencias reutilizables
         $sqlSaopei = "INSERT INTO SAOPEI (
             CodSucu, TipoOpI, NumeroD, CodEsta, CodUsua, CodUbic, CodUbic2, Signo,
             FechaT, OTipo, ONumero, Autori, Respon, UsoMat, OrdenC, Monto,
             FechaE, FechaV, CodOper, UsoInterno, CodClie, NroTurno,
-            Notas1, Notas2, Notas3, Notas4, Notas5, Notas6, Notas7, Notas8, Notas9, Notas10, FACTOR
+            Notas1, Notas2, Notas3, Notas4, Notas5, Notas6, Notas7, Notas8, Notas9, Notas10{$factorColSql}
         ) VALUES (
             '00000', 'R', :numerod, :codesta, :codusua, :codubic, NULL, :signo,
             GETDATE(), NULL, NULL, :autori, :respon, NULL, :ordenc, :monto,
             CAST(GETDATE() AS DATE), NULL, :codoper, 0, NULL, 0,
-            NULL, NULL, NULL, NULL, :notas5, NULL, NULL, NULL, NULL, :notas10, 1
+            NULL, NULL, NULL, NULL, :notas5, NULL, NULL, NULL, NULL, :notas10{$factorValSql}
         )";
         $stmtSaopei = $pdo->prepare($sqlSaopei);
 
